@@ -72,3 +72,18 @@ def save_bug(bug):
         clear_priorities(connection)  # Новый отчёт меняет список задач для сравнения.
         connection.commit()  # Сохраняем обе операции вместе.
         return cursor.lastrowid  # Возвращаем присвоенный SQLite номер.
+
+
+# Возвращаем список словарей с отчётами, начиная с самых новых.
+def get_all_bugs():
+    with closing(connect_database()) as connection:  # Открываем базу только на время чтения.
+        rows = connection.execute("SELECT * FROM bugs ORDER BY id DESC")  # Сортируем по убыванию номера.
+        return [dict(row) for row in rows]  # Превращаем каждую строку в обычный словарь.
+
+
+# Читаем только открытые ошибки для определения порядка исправления.
+def get_open_bugs():
+    with closing(connect_database()) as connection:  # Закрываем базу после чтения.
+        # Оставляем строки со статусом Open и упорядочиваем по номеру.
+        rows = connection.execute("SELECT * FROM bugs WHERE status = ? ORDER BY id", ("Open",))
+        return [dict(row) for row in rows]  # Возвращаем список открытых ошибок.

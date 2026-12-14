@@ -1,6 +1,9 @@
 import streamlit as st  # Подключаем Streamlit для создания веб-интерфейса.
 
+import database as db  # Подключаем функции работы с отчётами.
+
 st.set_page_config(page_title="BugTracker")  # Задаём название вкладки браузера.
+db.create_database()  # Готовим таблицу перед первым обращением к отчётам.
 st.title("BugTracker")  # Показываем название приложения над всеми страницами.
 st.write("Find bugs in your code, get suggested fixes or explain a bug you encountered.")  # Объясняем цель приложения.
 
@@ -26,7 +29,11 @@ def bug_analyzer():
 # Показываем страницу для работы с сохранёнными ошибками.
 def bug_reports():
     st.header("Bug reports")  # Выводим название страницы.
-    st.write("View saved bugs.")  # Объясняем назначение раздела.
+    bugs = db.get_all_bugs()  # Получаем сохранённые отчёты из SQLite.
+    if not bugs:  # Сообщаем, почему таблицы пока нет.
+        st.info("No saved bugs yet.")  # Подсказываем, что база пуста.
+        return  # Завершаем вывод страницы.
+    st.dataframe(bugs, hide_index=True)  # Показываем записи с их настоящими номерами.
 
 
 pages = ["Code analysis", "Bug analyzer", "Bug reports"]  # Задаём пункты меню в нужном порядке.
