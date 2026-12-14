@@ -1,7 +1,9 @@
+import json  # Превращаем текст ответа в данные Python.
 import os  # Читаем настройки из переменных окружения.
 import re  # Ищем в тексте распространённые признаки секретных данных.
 from pathlib import Path  # Находим файл настроек рядом с этим модулем.
 
+import jsonschema  # Сверяем типы, обязательные поля и варианты ответа с образцом.
 from dotenv import load_dotenv  # Читаем настройки из .env.
 
 load_dotenv(Path(__file__).with_name(".env"), interpolate=False)  # Сохраняем приоритет переменных окружения.
@@ -35,3 +37,25 @@ def check_secrets(text):
     for pattern in patterns:  # Проверяем по очереди каждый шаблон.
         if re.search(pattern, text):  # Достаточно одного подозрительного фрагмента.
             raise ValueError("Possible secret detected. Remove it before using Gemini.")  # Не показываем сам секрет.
+
+
+# Строим описание объекта JSON, в котором нужны все перечисленные поля.
+def object_schema(fields):
+    return {
+        "type": "object",  # Ожидаем словарь.
+        "properties": fields,  # Для каждого имени задаём допустимый тип и значения.
+        "required": list(fields),  # Делаем каждое поле обязательным.
+        "additionalProperties": False,  # Отбрасываем ответы с лишними полями.
+    }
+
+
+# Читаем ответ модели и возвращаем данные, только если они соответствуют заданной схеме.
+def parse_response(text, schema):
+    if not isinstance(text, str) or not text.strip():  # Проверяем, есть ли текст ответа.
+        raise ValueError("Gemini returned no result.")  # Не подставляем пустой отчёт.
+    try:  # Проверяем и синтаксис JSON, и содержимое полей.
+        data = json.loads(text)  # Превращаем текст в словарь.
+        jsonschema.validate(data, schema)  # Сравниваем с той же схемой, что отправили модели.
+    except (json.JSONDecodeError, jsonschema.ValidationError):  # Ответ повреждён или имеет неверную форму.
+        raise ValueError("Gemini returned an invalid result. Please retry.") from None  # Скрываем исходный текст.
+    return data  # Возвращаем проверенный результат.
