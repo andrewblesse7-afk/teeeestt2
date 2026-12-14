@@ -9,6 +9,16 @@ st.title("BugTracker")  # Показываем название приложен
 st.write("Find bugs in your code, get suggested fixes or explain a bug you encountered.")  # Объясняем цель приложения.
 
 
+# Сохраняем выбранный результат один раз и показываем его номер.
+def save_button(bug, label, key):
+    if "saved_id" in bug:  # Проверяем, сохраняли ли уже именно этот результат.
+        st.success(f"Saved report #{bug['saved_id']}.")  # Напоминаем номер записи.
+        return  # Не предлагаем записать её повторно.
+    if st.button(label, key=key):  # Различаем кнопки по уникальному ключу.
+        bug["saved_id"] = db.save_bug(bug)  # Записываем отчёт и запоминаем выданный номер.
+        st.rerun()  # Показываем подтверждение вместо кнопки.
+
+
 # Показываем страницу для проверки исходного кода.
 def code_analysis():
     st.header("Code analysis")  # Обозначаем выбранный раздел.
@@ -39,7 +49,12 @@ def code_analysis():
         return  # Пока не показываем результаты.
     st.subheader("Ruff findings")  # Отделяем локальную проверку от других результатов.
     if state.scan["ruff"]:  # Проверяем, нашёл ли сканер проблемы.
-        st.dataframe(state.scan["ruff"], hide_index=True)  # Отображаем таблицу замечаний.
+        issues = state.scan["ruff"]  # Используем тот же список для таблицы и выбора строки.
+        st.dataframe(issues, hide_index=True)  # Отображаем таблицу замечаний.
+        number = st.selectbox("Ruff finding number", range(1, len(issues) + 1))  # Считаем с единицы.
+        issue = issues[number - 1]  # В списке Python индексы начинаются с нуля.
+        st.text(f"Line {issue['line_number']} · {issue['description']}")  # Уточняем выбор.
+        save_button(issue, "Save Ruff finding", f"ruff_{number}")  # Сохраняем один отчёт.
     else:  # Сканер завершился без замечаний.
         st.success("Ruff found no issues.")  # Сообщаем только о результате Ruff.
 
