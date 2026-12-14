@@ -38,11 +38,17 @@ def create_database():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        # Читаем названия столбцов, чтобы при обновлении сохранить старые отчёты.
+        columns = [row["name"] for row in connection.execute("PRAGMA table_info(bugs)")]
+        if "priority_reason" not in columns:  # Проверяем, есть ли пояснение к месту в очереди.
+            # Добавляем недостающий столбец без удаления строк.
+            connection.execute("ALTER TABLE bugs ADD COLUMN priority_reason TEXT")
 
 
 # Убираем устаревшие номера мест, когда меняется список открытых ошибок.
 def clear_priorities(connection):
-    connection.execute("UPDATE bugs SET priority = NULL WHERE priority IS NOT NULL")  # Сбрасываем старый порядок.
+    # Очищаем и номер места, и его обоснование одним запросом.
+    connection.execute("UPDATE bugs SET priority = NULL, priority_reason = NULL WHERE priority IS NOT NULL")
 
 
 # Принимаем словарь с данными ошибки и возвращаем номер нового отчёта.
@@ -127,3 +133,21 @@ def delete_bug(bug_id):
             clear_priorities(connection)  # Предыдущая нумерация может содержать пропуск.
         connection.commit()  # Сохраняем изменения вместе.
         return cursor.rowcount == 1  # Возвращаем признак успешного удаления.
+
+
+# Записываем порядок выбранных открытых отчётов только целиком.
+def update_priorities(ranking, selected_ids):
+    ids = [item["id"] for item in ranking]  # Собираем номера из ответа модели.
+    if not ids or sorted(ids) != sorted(set(selected_ids)):  # Проверяем полноту выбора и отсутствие повторов.
+        raise ValueError("The ranking must contain each selected report once.")  # Прерываем неверную запись.
+    with closing(connect_database()) as connection:  # При сбое закрытие отменит незавершённые изменения.
+        clear_priorities(connection)  # Новый список заменяет предыдущую рекомендацию.
+        for position, item in enumerate(ranking, start=1):  # Первой задаче присваиваем место 1.
+            # Обновляем только открытые отчёты, поскольку статус мог измениться за время запроса.
+            cursor = connection.execute(
+                "UPDATE bugs SET priority = ?, priority_reason = ? WHERE id = ? AND status = 'Open'",
+                (position, item["reason"], item["id"]),  # Передаём значения отдельно от команды.
+            )
+            if cursor.rowcount != 1:  # Выбранный отчёт удалён или закрыт.
+                raise ValueError("Open reports changed. Refresh and retry.")  # Отменяем всю операцию.
+        connection.commit()  # Записываем порядок после успешного обновления всех строк.
