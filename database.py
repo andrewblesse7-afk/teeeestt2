@@ -87,3 +87,20 @@ def get_open_bugs():
         # Оставляем строки со статусом Open и упорядочиваем по номеру.
         rows = connection.execute("SELECT * FROM bugs WHERE status = ? ORDER BY id", ("Open",))
         return [dict(row) for row in rows]  # Возвращаем список открытых ошибок.
+
+
+# Отбираем отчёты из уже загруженного списка по описанию и выбранным фильтрам.
+def search_bugs(bugs, query, severity, category, status):
+    results = []  # Собираем совпадения отдельно от исходного списка.
+    query = query.strip().casefold()  # Игнорируем регистр и пробелы по краям запроса.
+    for bug in bugs:  # Проверяем каждый отчёт.
+        if query not in bug["description"].casefold():  # Ищем подстроку в описании.
+            continue  # Пропускаем неподходящую запись.
+        if severity != "All" and bug["severity"] != severity:  # Сверяем серьёзность.
+            continue  # Переходим к следующему отчёту.
+        if category != "All" and bug["category"] != category:  # Сверяем категорию.
+            continue  # Пропускаем другую категорию.
+        if status != "All" and bug["status"] != status:  # Сверяем статус.
+            continue  # Пропускаем другой статус.
+        results.append(bug)  # Запоминаем запись, прошедшую все проверки.
+    return results  # Возвращаем найденные отчёты.

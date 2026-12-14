@@ -33,7 +33,18 @@ def bug_reports():
     if not bugs:  # Сообщаем, почему таблицы пока нет.
         st.info("No saved bugs yet.")  # Подсказываем, что база пуста.
         return  # Завершаем вывод страницы.
-    st.dataframe(bugs, hide_index=True)  # Показываем записи с их настоящими номерами.
+    query = st.text_input("Search descriptions")  # Получаем часть описания для поиска.
+    levels = sorted({bug["severity"] for bug in bugs})  # Собираем уровни без повторов.
+    categories = sorted({bug["category"] for bug in bugs})  # Находим все сохранённые категории.
+    left, middle, right = st.columns(3)  # Размещаем фильтры в один ряд.
+    severity = left.selectbox("Severity", ["All"] + levels)  # Фильтруем по серьёзности.
+    category = middle.selectbox("Category", ["All"] + categories)  # Выбираем категорию.
+    status = right.selectbox("Status", ["All", "Open", "Resolved"])  # Выбираем состояние.
+    matches = db.search_bugs(bugs, query, severity, category, status)  # Применяем все условия.
+    if not matches:  # Проверяем, есть ли подходящие записи.
+        st.info("No matching reports.")  # Объясняем, почему таблица пустая.
+        return  # Останавливаем вывод списка.
+    st.dataframe(matches, hide_index=True)  # Показываем только найденные отчёты.
 
 
 pages = ["Code analysis", "Bug analyzer", "Bug reports"]  # Задаём пункты меню в нужном порядке.
