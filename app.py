@@ -1,5 +1,6 @@
 import streamlit as st  # Подключаем Streamlit для создания веб-интерфейса.
 
+import bug_detector  # Подключаем безопасное чтение загруженного файла.
 import database as db  # Подключаем функции работы с отчётами.
 
 st.set_page_config(page_title="BugTracker")  # Задаём название вкладки браузера.
@@ -13,8 +14,14 @@ def code_analysis():
     st.header("Code analysis")  # Обозначаем выбранный раздел.
     st.write("Upload a Python file to check it for bugs.")  # Объясняем, какой файл нужен.
     upload = st.file_uploader("Python file", type=["py"])  # Принимаем один файл с расширением .py.
-    if upload is not None:  # До выбора файла у нас нет его имени и размера.
-        st.text(f"{upload.name} · {upload.size} bytes")  # Даём проверить, какой файл выбран.
+    if upload is None:  # Ждём, пока пользователь выберет файл.
+        return  # До загрузки анализировать нечего.
+    try:  # Проверяем файл до показа кнопок анализа.
+        code = bug_detector.read_python_file(upload.name, upload.getvalue())  # Получаем текст программы.
+    except ValueError as error:  # Получаем понятное сообщение о неверном файле.
+        st.error(str(error))  # Объясняем, что исправить.
+        return  # Останавливаем проверку этого файла.
+    st.caption(f"{len(code.splitlines())} lines · {upload.size} bytes")  # Показываем размер программы.
 
 
 # Показываем страницу для разбора ошибки по её описанию.
