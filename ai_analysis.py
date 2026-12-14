@@ -181,3 +181,48 @@ def analyze_bug(description, bugs=()):
     report["description"] = description  # Оставляем собственные слова пользователя.
     report["source"] = "Gemini"  # Указываем источник оценки.
     return report  # Возвращаем отчёт в формате для SQLite.
+
+
+# Просим проверить замечания Ruff и отдельно найти возможные логические ошибки в коде.
+def analyze_code(code, file_name, issues):
+    lines = len(code.splitlines())  # Считаем строки, чтобы исключить выдуманные номера.
+    if not code.strip():  # Не отправляем пустые программы.
+        raise ValueError("Choose a non-empty Python file.")  # Просим выбрать другой файл.
+    fields = ANALYSIS_FIELDS.copy()  # Используем общие критерии оценки.
+    fields["title"] = TEXT  # Запрашиваем краткое название проблемы.
+    fields["description"] = TEXT  # Просим объяснить, когда возникает ошибка.
+    fields["line_number"] = {"type": "integer", "minimum": 1, "maximum": lines}  # Ограничиваем номера строк.
+    result_fields = {
+        "findings": {"type": "array", "items": object_schema(fields), "maxItems": 10},  # Новые гипотезы.
+    }
+    diagnostics = []  # Передаём краткие замечания без имени файла и лишних полей.
+    for number, issue in enumerate(issues[:10], start=1):  # Ограничиваем размер ожидаемого ответа.
+        diagnostics.append({
+            "number": number,  # Даём каждому замечанию свой номер.
+            "line": issue["line_number"],  # Передаём строку, указанную Ruff.
+            "message": issue["description"],  # Описываем замечание.
+        })
+    # Запрашиваем только обоснованные гипотезы и допускаем отсутствие новых ошибок.
+    task = ANALYSIS_TASK + (
+        "Review the Python source. Report up to 10 additional plausible logic bugs with valid line numbers. "
+        "Do not repeat Ruff findings. Return an empty findings list when there is no evidence. "
+    )
+    if diagnostics:  # При наличии замечаний добавляем их оценку в тот же запрос.
+        review = ANALYSIS_FIELDS.copy()  # Запрашиваем объяснение и исправление каждого замечания.
+        review["number"] = {"type": "integer", "minimum": 1, "maximum": len(diagnostics)}  # Номер замечания.
+        result_fields["reviews"] = {"type": "array", "items": object_schema(review)}  # Отдельный список оценок.
+        task += "Assess each supplied Ruff diagnostic exactly once in reviews, using its number."  # Связываем ответы.
+    data = {"code": code, "ruff": diagnostics}  # Собираем исходный текст и локальные результаты.
+    result = ask_gemini(task, data, object_schema(result_fields))  # Делаем один внешний запрос.
+    reviews = {}  # Храним оценки по номеру замечания Ruff.
+    for review in result.get("reviews", []):  # Проверяем каждую оценку.
+        number = review.pop("number")  # Отделяем номер от полей отчёта.
+        if type(number) is not int or number in reviews:  # Отклоняем неоднозначную связь с Ruff.
+            raise ValueError("Invalid Ruff review number.")  # Нельзя приписывать ответ другой строке.
+        reviews[number] = review  # Сохраняем проверенную оценку.
+    if len(reviews) != len(diagnostics):  # Убеждаемся, что проверены все отправленные замечания.
+        raise ValueError("Gemini skipped a Ruff finding. Please retry.")  # Не выдаём неполный ответ за полный.
+    for finding in result["findings"]:  # Дополняем новые гипотезы локальными данными.
+        finding["source"] = "Gemini"  # Отличаем предположение модели от результата Ruff.
+        finding["file_name"] = file_name  # Привязываем строку к загруженному файлу.
+    return reviews, result["findings"]  # Возвращаем две группы отдельно.
