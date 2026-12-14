@@ -20,6 +20,17 @@ def save_button(bug, label, key):
         st.rerun()  # Показываем подтверждение вместо кнопки.
 
 
+# Показываем таблицу одной группы замечаний и даём сохранить выбранный отчёт.
+def show_findings(issues, source):
+    st.dataframe(issues, hide_index=True)  # Выводим проблемы в порядке обнаружения.
+    number = st.selectbox(f"{source} finding number", range(1, len(issues) + 1))  # Нумеруем с единицы.
+    issue = issues[number - 1]  # Получаем выбранную строку списка.
+    st.text(f"Line {issue['line_number']} · {issue['description']}")  # Показываем проблему перед сохранением.
+    if "explanation" in issue:  # Проверяем, есть ли оценка Gemini.
+        show_analysis(issue)  # Показываем подробности и возможное исправление.
+    save_button(issue, f"Save {source} finding", f"{source}_{number}")  # Сохраняем выбранный отчёт.
+
+
 # Показываем страницу для проверки исходного кода.
 def code_analysis():
     st.header("Code analysis")  # Обозначаем выбранный раздел.
@@ -48,16 +59,32 @@ def code_analysis():
             st.error(str(error))  # Сообщаем, почему проверка прервалась.
     if "scan" not in state:  # Ждём успешного сканирования.
         return  # Пока не показываем результаты.
+    scan = state.scan  # Работаем с результатом текущего файла.
+    # Даём пользователю решить, можно ли передать данные внешнему сервису.
+    st.warning("Analyze with Gemini sends the full source and up to 10 Ruff findings to Google. Remove secrets first.")
+    if "findings" not in scan and st.button("Analyze with Gemini"):  # Отправляем код только по этой кнопке.
+        try:  # При ошибке оставляем локальные результаты доступными.
+            reviews, findings = ai.analyze_code(code, upload.name, scan["ruff"])  # Запрашиваем обе группы.
+            for number, review in reviews.items():  # Связываем оценки с замечаниями Ruff.
+                issue = scan["ruff"][number - 1]  # Находим нужную строку списка.
+                issue.update(review)  # Добавляем оценку и объяснение модели.
+                issue["source"] = "Ruff + Gemini"  # Указываем участие двух инструментов.
+                issue.pop("saved_id", None)  # Разрешаем отдельно сохранить дополненную версию.
+            scan["findings"] = findings  # Запоминаем новые предположения модели.
+        except ValueError as error:  # Не подставляем результат при ошибке API.
+            st.error(str(error))  # Сообщаем причину сбоя.
     st.subheader("Ruff findings")  # Отделяем локальную проверку от других результатов.
-    if state.scan["ruff"]:  # Проверяем, нашёл ли сканер проблемы.
-        issues = state.scan["ruff"]  # Используем тот же список для таблицы и выбора строки.
-        st.dataframe(issues, hide_index=True)  # Отображаем таблицу замечаний.
-        number = st.selectbox("Ruff finding number", range(1, len(issues) + 1))  # Считаем с единицы.
-        issue = issues[number - 1]  # В списке Python индексы начинаются с нуля.
-        st.text(f"Line {issue['line_number']} · {issue['description']}")  # Уточняем выбор.
-        save_button(issue, "Save Ruff finding", f"ruff_{number}")  # Сохраняем один отчёт.
+    if scan["ruff"]:  # Проверяем, нашёл ли сканер проблемы.
+        show_findings(scan["ruff"], "Ruff")  # Показываем локальные результаты и доступные оценки.
     else:  # Сканер завершился без замечаний.
         st.success("Ruff found no issues.")  # Сообщаем только о результате Ruff.
+    if "findings" in scan:  # Показываем этот раздел после успешного ответа модели.
+        st.subheader("Potential issues suggested by Gemini")  # Подчёркиваем, что это гипотезы.
+        st.caption("Review these suggestions before applying any fix.")  # Напоминаем о ручной проверке.
+        if scan["findings"]:  # Отделяем гипотезы модели от замечаний Ruff.
+            show_findings(scan["findings"], "Gemini")  # Даём сохранить выбранную гипотезу.
+        else:  # Ответ мог не содержать новых замечаний.
+            st.text("No additional issues suggested.")  # Сообщаем об этом пользователю.
 
 
 # Выводим оценку и предложенное исправление как обычный текст без исполнения кода.
