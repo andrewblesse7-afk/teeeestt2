@@ -18,6 +18,9 @@ def code_analysis():
 def bug_analyzer():
     st.header("Bug analyzer")  # Выводим название страницы.
     st.write("Describe a bug to estimate its severity.")  # Объясняем, что ввести.
+    description = st.text_area("Bug description", max_chars=5000)  # Ограничиваем длину будущего запроса.
+    if description and not description.strip():  # Одни пробелы не описывают ошибку.
+        st.warning("Enter a description with more than just spaces.")  # Просим ввести текст.
 
 
 # Показываем страницу для работы с сохранёнными ошибками.
