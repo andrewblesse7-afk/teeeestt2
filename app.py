@@ -36,7 +36,8 @@ def show_findings(issues, source):
 def code_analysis():
     st.header("Code analysis")  # Обозначаем выбранный раздел.
     st.write("Upload a Python file to check it for bugs.")  # Объясняем, какой файл нужен.
-    upload = st.file_uploader("Python file", type=["py"])  # Принимаем один файл с расширением .py.
+    # Виджет принимает предел в целых мегабайтах, точный размер проверяем при чтении.
+    upload = st.file_uploader("Python file (up to 100 KiB, UTF-8)", type=["py"], max_upload_size=1)
     if upload is None:  # Ждём, пока пользователь выберет файл.
         st.session_state.pop("scan", None)  # При удалении файла забываем и результаты.
         return  # До загрузки анализировать нечего.
@@ -141,7 +142,7 @@ def show_priorities():
         return  # Скрываем этот раздел, пока нет задач.
     st.subheader("Fix priority")  # Отделяем срочность от серьёзности последствий.
     ids = [bug["id"] for bug in bugs]  # Собираем доступные номера.
-    selected = st.multiselect(
+    selected = st.multiselect(  # Даём выбрать сразу несколько отчётов.
         "Open report IDs (up to 20)",  # Показываем ограничение на размер группы.
         ids,  # Разрешаем выбрать только открытые отчёты.
         default=ids[:20],  # Изначально выбираем первые двадцать.
