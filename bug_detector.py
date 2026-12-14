@@ -45,3 +45,23 @@ def run_ruff(code):
         return json.loads(result.stdout)  # Превращаем JSON в список сообщений Ruff.
     except json.JSONDecodeError:  # Некорректный ответ нельзя считать успешной проверкой.
         raise RuntimeError("Ruff returned invalid JSON.") from None  # Сообщаем об ошибке чтения.
+
+
+# Приводим сообщения Ruff к полям отчёта, чтобы их можно было показать и сохранить.
+def parse_ruff(results, file_name):
+    issues = []  # Собираем отдельный словарь для каждого замечания.
+    for item in results:  # Перебираем сообщения в порядке их появления.
+        location = item["location"]  # Получаем начало проблемного участка.
+        issue = {
+            "source": "Ruff",  # Сохраняем источник замечания.
+            "title": item["code"],  # Используем номер правила, например F821.
+            "description": item["message"],  # Берём описание из ответа Ruff.
+            "line_number": location["row"],  # Запоминаем строку исходного файла.
+            "file_name": file_name,  # Сохраняем имя без содержимого файла.
+            "severity": "Unrated",  # Ruff не оценивает влияние на пользователей.
+            "category": "Other",  # Указываем общую категорию до классификации.
+        }
+        if item.get("fix"):  # У некоторых правил есть готовая рекомендация.
+            issue["suggested_fix"] = item["fix"]["message"]  # Читаем совет без применения правки.
+        issues.append(issue)  # Добавляем отчёт в список.
+    return issues  # Возвращаем все замечания по этому файлу.
