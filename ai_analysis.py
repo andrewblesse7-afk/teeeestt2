@@ -129,3 +129,24 @@ def ask_gemini(task, data, schema):
     if not response.candidates or response.candidates[0].finish_reason != "STOP":  # Проверяем завершение ответа.
         raise ValueError("Gemini blocked or did not finish the response.")  # Не используем частичный результат.
     return parse_response(response.text, schema)  # Проверяем поля перед показом и записью в базу.
+
+
+# Превращаем описание в один структурированный отчёт вместе с оценкой и объяснением.
+def analyze_bug(description):
+    description = description.strip()  # Убираем пробелы по краям ввода.
+    if not description or len(description) > 5000:  # Проверяем текст и при вызове вне интерфейса.
+        raise ValueError("Enter a description between 1 and 5,000 characters.")  # Объясняем границы.
+    fields = ANALYSIS_FIELDS.copy()  # Не меняем общую схему для проверки кода.
+    fields["title"] = TEXT  # Просим краткий заголовок.
+    fields["steps"] = TEXT  # Запрашиваем известные шаги воспроизведения.
+    fields["expected_result"] = TEXT  # Запрашиваем ожидаемое поведение.
+    fields["actual_result"] = TEXT  # Запрашиваем наблюдаемое поведение.
+    # Просим сохранить факты и не придумывать недостающие шаги или результаты.
+    task = ANALYSIS_TASK + (
+        "Generate a brief report title. Extract only explicitly described reproduction steps, "
+        "expected result and actual result. Use 'Unknown' for each missing field. "
+    )
+    report = ask_gemini(task, {"description": description}, object_schema(fields))  # Делаем один запрос.
+    report["description"] = description  # Оставляем собственные слова пользователя.
+    report["source"] = "Gemini"  # Указываем источник оценки.
+    return report  # Возвращаем отчёт в формате для SQLite.
