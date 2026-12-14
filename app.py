@@ -1,5 +1,6 @@
 import streamlit as st  # Подключаем Streamlit для создания веб-интерфейса.
 
+import ai_analysis as ai  # Подключаем анализ данных через Gemini.
 import bug_detector  # Подключаем безопасное чтение загруженного файла.
 import database as db  # Подключаем функции работы с отчётами.
 
@@ -59,6 +60,17 @@ def code_analysis():
         st.success("Ruff found no issues.")  # Сообщаем только о результате Ruff.
 
 
+# Выводим оценку и предложенное исправление как обычный текст без исполнения кода.
+def show_analysis(report):
+    st.text(f"Predicted Severity: {report['severity']}")  # Показываем оценку последствий.
+    st.text(f"Bug Category: {report['category']}")  # Указываем категорию.
+    st.write("**AI Explanation**")  # Отделяем объяснение от оценки.
+    st.text(report["explanation"])  # Показываем ответ как текст без разметки.
+    st.text(f"Possible cause: {report['possible_cause']}")  # Указываем гипотезу о причине.
+    st.write("**Suggested Fix**")  # Обозначаем начало рекомендации.
+    st.text(report["suggested_fix"])  # Оставляем исправление для ручной проверки.
+
+
 # Показываем страницу для разбора ошибки по её описанию.
 def bug_analyzer():
     st.header("Bug analyzer")  # Выводим название страницы.
@@ -66,6 +78,32 @@ def bug_analyzer():
     description = st.text_area("Bug description", max_chars=5000)  # Ограничиваем длину будущего запроса.
     if description and not description.strip():  # Одни пробелы не описывают ошибку.
         st.warning("Enter a description with more than just spaces.")  # Просим ввести текст.
+    state = st.session_state  # Храним результат между анализом и сохранением.
+    if state.get("report", {}).get("description") != description.strip():  # Проверяем исходное описание.
+        state.pop("report", None)  # Сбрасываем старый результат при изменении текста.
+    # До нажатия кнопки объясняем, какие данные получит внешний сервис.
+    st.warning("Show Result sends this description and up to 5 similar report excerpts to Google Gemini. Remove secrets first.")
+    if st.button("Show Result", disabled=not description.strip()):  # Ждём осознанного действия пользователя.
+        state.pop("report", None)  # Убираем предыдущий ответ перед новой попыткой.
+        try:  # Обрабатываем ошибки ввода, настроек и внешнего сервиса.
+            state.report = ai.analyze_bug(description, db.get_all_bugs())  # Получаем единый отчёт.
+        except ValueError as error:  # Получаем понятное сообщение для пользователя.
+            st.error(str(error))  # Объясняем, почему нет результата.
+    if "report" not in state:  # Проверяем, завершился ли анализ успешно.
+        return  # Без результата ничего не показываем.
+    report = state.report  # Берём анализ текущего описания.
+    show_analysis(report)  # Показываем оценку, причину и возможное исправление.
+    st.subheader("Similar Bugs")  # Отмечаем возможные дубликаты.
+    if not report.get("similar"):  # Учитываем и пустой ответ, и отсутствие кандидатов.
+        st.text("No potential duplicates identified.")  # Сообщаем об отсутствии совпадений.
+    for item in report.get("similar", []):  # Перебираем подтверждённые форматом ссылки.
+        st.text(f"#{item['id']}: {item['reason']}")  # Выводим номер и причину сходства.
+    st.subheader("Generated Bug Report")  # Показываем все поля в одном месте.
+    for field, value in report.items():  # Читаем поля сформированного отчёта.
+        if field not in ("similar", "source", "saved_id"):  # Пропускаем служебные данные и дубликаты.
+            label = field.replace("_", " ").capitalize()  # Делаем название поля читаемым.
+            st.text(f"{label}: {value}")  # Выводим значение без обработки разметки.
+    save_button(report, "Save Bug Report", "save_report")  # Записываем отчёт по запросу.
 
 
 # Показываем страницу для работы с сохранёнными ошибками.
