@@ -9,6 +9,9 @@ st.write("Find bugs in your code, get suggested fixes or explain a bug you encou
 def code_analysis():
     st.header("Code analysis")  # Обозначаем выбранный раздел.
     st.write("Upload a Python file to check it for bugs.")  # Объясняем, какой файл нужен.
+    upload = st.file_uploader("Python file", type=["py"])  # Принимаем один файл с расширением .py.
+    if upload is not None:  # До выбора файла у нас нет его имени и размера.
+        st.text(f"{upload.name} · {upload.size} bytes")  # Даём проверить, какой файл выбран.
 
 
 # Показываем страницу для разбора ошибки по её описанию.
