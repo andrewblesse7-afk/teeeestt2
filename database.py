@@ -38,3 +38,37 @@ def create_database():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+
+# Убираем устаревшие номера мест, когда меняется список открытых ошибок.
+def clear_priorities(connection):
+    connection.execute("UPDATE bugs SET priority = NULL WHERE priority IS NOT NULL")  # Сбрасываем старый порядок.
+
+
+# Принимаем словарь с данными ошибки и возвращаем номер нового отчёта.
+def save_bug(bug):
+    with closing(connect_database()) as connection:  # Закрываем базу после записи.
+        # Передаём значения отдельно от SQL, чтобы кавычки в тексте оставались частью описания.
+        cursor = connection.execute("""
+            INSERT INTO bugs (
+                title, description, severity, category, explanation, suggested_fix,
+                possible_cause, steps, expected_result, actual_result, file_name, line_number, source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            bug["title"],  # Краткое название.
+            bug["description"],  # Описание проблемы.
+            bug["severity"],  # Масштаб последствий.
+            bug["category"],  # Тип ошибки.
+            bug.get("explanation", ""),  # Пояснение, если оно есть.
+            bug.get("suggested_fix", ""),  # Вариант исправления.
+            bug.get("possible_cause", ""),  # Возможная причина.
+            bug.get("steps", ""),  # Известные шаги воспроизведения.
+            bug.get("expected_result", ""),  # Ожидаемое поведение.
+            bug.get("actual_result", ""),  # Наблюдаемое поведение.
+            bug.get("file_name"),  # Имя файла для ошибок в коде.
+            bug.get("line_number"),  # Номер строки в файле.
+            bug["source"],  # Источник отчёта.
+        ))
+        clear_priorities(connection)  # Новый отчёт меняет список задач для сравнения.
+        connection.commit()  # Сохраняем обе операции вместе.
+        return cursor.lastrowid  # Возвращаем присвоенный SQLite номер.
