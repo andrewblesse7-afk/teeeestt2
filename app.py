@@ -46,7 +46,7 @@ def code_analysis():
     except ValueError as error:  # Получаем понятное сообщение о неверном файле.
         st.error(str(error))  # Объясняем, что исправить.
         return  # Останавливаем проверку этого файла.
-    st.caption(f"{len(code.splitlines())} lines · {upload.size} bytes")  # Показываем размер программы.
+    st.caption(f"Lines: {len(code.splitlines())} · Bytes: {upload.size}")  # Показываем размер программы.
     state = st.session_state  # Сохраняем результаты между нажатиями кнопок в этой вкладке.
     current_file = (upload.name, code)  # Сравниваем и имя, и содержимое файла.
     if state.get("scan", {}).get("file") != current_file:  # Проверяем, заменили ли файл.
@@ -105,14 +105,15 @@ def bug_analyzer():
     st.header("Bug analyzer")  # Выводим название страницы.
     st.write("Describe a bug to estimate its severity.")  # Объясняем, что ввести.
     description = st.text_area("Bug description", max_chars=5000)  # Ограничиваем длину будущего запроса.
-    if description and not description.strip():  # Одни пробелы не описывают ошибку.
-        st.warning("Enter a description with more than just spaces.")  # Просим ввести текст.
     state = st.session_state  # Храним результат между анализом и сохранением.
     if state.get("report", {}).get("description") != description.strip():  # Проверяем исходное описание.
         state.pop("report", None)  # Сбрасываем старый результат при изменении текста.
     # До нажатия кнопки объясняем, какие данные получит внешний сервис.
     st.warning("Show Result sends this description and up to 5 similar report excerpts to Google Gemini. Remove secrets first.")
-    if st.button("Show Result", disabled=not description.strip()):  # Ждём осознанного действия пользователя.
+    if st.button("Show Result"):  # Нажатие передаёт в Streamlit последний ввод из поля.
+        if not description.strip():  # Пустую строку или пробелы нельзя анализировать.
+            st.warning("Enter a bug description first.")  # Просим ввести описание.
+            return  # Останавливаемся до чтения базы и вызова Gemini.
         state.pop("report", None)  # Убираем предыдущий ответ перед новой попыткой.
         try:  # Обрабатываем ошибки ввода, настроек и внешнего сервиса.
             state.report = ai.analyze_bug(description, db.get_all_bugs())  # Получаем единый отчёт.

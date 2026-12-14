@@ -60,6 +60,8 @@ def test_description_changes(app, monkeypatch):
     analyze = Mock(return_value=report)  # Считаем вызовы функции и возвращаем готовый ответ.
     monkeypatch.setattr(ai, "analyze_bug", analyze)  # Меняем обработчик на время теста.
     app.sidebar.radio[0].set_value("Bug analyzer").run()  # Переходим к текстовой форме.
+    click(app, "Show Result")  # Проверяем нажатие с пустым вводом.
+    analyze.assert_not_called()  # Пустое описание не должно уйти в Gemini.
     app.text_area[0].set_value("Login fails").run()  # Вводим описание.
     click(app, "Show Result")  # Запрашиваем тестовый отчёт.
     click(app, "Save Bug Report")  # Сохраняем его в SQLite.
