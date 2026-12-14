@@ -131,8 +131,26 @@ def ask_gemini(task, data, schema):
     return parse_response(response.text, schema)  # Проверяем поля перед показом и записью в базу.
 
 
+# Выбираем до пяти похожих описаний по общим словам без отправки всей базы.
+def find_candidates(description, bugs):
+    words = set(re.findall(r"\w{3,}", description.casefold()))  # Собираем разные слова от трёх символов.
+    ranked = []  # Здесь храним число совпадений и краткую запись.
+    for bug in bugs:  # Проверяем сохранённые отчёты локально.
+        text = bug["title"] + " " + bug["description"]  # Используем заголовок и описание.
+        terms = set(re.findall(r"\w{3,}", text.casefold()))  # Приводим слова к одному регистру.
+        score = len(words & terms)  # Считаем общие слова.
+        if score:  # Пропускаем совсем непохожие записи.
+            ranked.append((score, bug["id"], text))  # При равенстве выше будет свежий номер.
+    ranked.sort(reverse=True)  # Ставим наиболее похожие записи первыми.
+    candidates = []  # Готовим короткий список для сравнения.
+    for _, bug_id, text in ranked[:5]:  # Берём пять лучших совпадений.
+        check_secrets(text)  # Проверяем полный текст до сокращения.
+        candidates.append({"id": bug_id, "summary": text[:500]})  # Ограничиваем длину каждой записи.
+    return candidates  # Возвращаем только номера и короткие описания.
+
+
 # Превращаем описание в один структурированный отчёт вместе с оценкой и объяснением.
-def analyze_bug(description):
+def analyze_bug(description, bugs=()):
     description = description.strip()  # Убираем пробелы по краям ввода.
     if not description or len(description) > 5000:  # Проверяем текст и при вызове вне интерфейса.
         raise ValueError("Enter a description between 1 and 5,000 characters.")  # Объясняем границы.
@@ -146,7 +164,20 @@ def analyze_bug(description):
         "Generate a brief report title. Extract only explicitly described reproduction steps, "
         "expected result and actual result. Use 'Unknown' for each missing field. "
     )
-    report = ask_gemini(task, {"description": description}, object_schema(fields))  # Делаем один запрос.
+    candidates = find_candidates(description, bugs)  # Сравниваем только близкие описания.
+    data = {"description": description, "candidates": candidates}  # Передаём данные одним запросом.
+    if candidates:  # Просим искать дубликаты только при наличии кандидатов.
+        ids = [item["id"] for item in candidates]  # Собираем разрешённые номера.
+        match = object_schema({"id": {"type": "integer", "enum": ids}, "reason": TEXT})  # Требуем обоснование.
+        fields["similar"] = {"type": "array", "items": match, "maxItems": len(ids)}  # Не расширяем список.
+        # Отличаем похожую причину и поведение от простого совпадения слов.
+        task += "List only plausible duplicate IDs with a reason based on behavior or cause. Use [] if none."
+    report = ask_gemini(task, data, object_schema(fields))  # Получаем отчёт и возможные дубликаты вместе.
+    seen = set()  # Запоминаем уже проверенные номера.
+    for item in report.get("similar", []):  # Без кандидатов сравнение не требуется.
+        if type(item["id"]) is not int or item["id"] in seen:  # Отсекаем повторы и дробные значения.
+            raise ValueError("Invalid duplicate report ID.")  # Не показываем ошибочные ссылки.
+        seen.add(item["id"])  # Помечаем проверенный номер.
     report["description"] = description  # Оставляем собственные слова пользователя.
     report["source"] = "Gemini"  # Указываем источник оценки.
     return report  # Возвращаем отчёт в формате для SQLite.
