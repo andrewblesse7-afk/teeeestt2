@@ -226,3 +226,37 @@ def analyze_code(code, file_name, issues):
         finding["source"] = "Gemini"  # Отличаем предположение модели от результата Ruff.
         finding["file_name"] = file_name  # Привязываем строку к загруженному файлу.
     return reviews, result["findings"]  # Возвращаем две группы отдельно.
+
+
+# Просим расположить выбранные открытые ошибки по срочности и объяснить порядок.
+def prioritize_bugs(bugs):
+    if not 1 <= len(bugs) <= 20:  # Ограничиваем объём запроса двадцатью отчётами.
+        raise ValueError("Select 1 to 20 open reports.")  # Объясняем границы выбора.
+    summaries = []  # Передаём краткие сведения вместо полных отчётов.
+    ids = []  # Сохраняем допустимые номера для проверки ответа.
+    for bug in bugs:  # Читаем выбранные записи.
+        if bug["status"] != "Open":  # Закрытые ошибки в очередь не входят.
+            raise ValueError("Only open reports can be prioritized.")  # Просим обновить выбор.
+        check_secrets(bug["description"])  # Проверяем описание до сокращения.
+        ids.append(bug["id"])  # Запоминаем номер ошибки.
+        summaries.append({
+            "id": bug["id"],  # Передаём номер для связи с базой.
+            "title": bug["title"],  # Указываем тему.
+            "description": bug["description"][:600],  # Ограничиваем длину описания.
+            "severity": bug["severity"],  # Указываем известную оценку последствий.
+            "category": bug["category"],  # Даём контекст ошибки.
+        })
+    # Просим отличать срочность от серьёзности и явно отмечать недостаток сведений.
+    task = (
+        "Rank all supplied open bugs by fix urgency, most urgent first. Priority is not severity. "
+        "Weigh severity, likely consequences, users affected, blocked workflows, workarounds and "
+        "known business impact. For each ID give a reason and state which important facts are missing. "
+        "Include each supplied ID exactly once. Do not invent business impact."
+    )
+    item = object_schema({"id": {"type": "integer", "enum": ids}, "reason": TEXT})  # Требуем ID и объяснение.
+    schema = object_schema({"ranking": {"type": "array", "items": item}})  # Запрашиваем упорядоченный список.
+    ranking = ask_gemini(task, {"reports": summaries}, schema)["ranking"]  # Получаем ответ одним запросом.
+    order = [entry["id"] for entry in ranking]  # Собираем возвращённые номера.
+    if any(type(number) is not int for number in order) or sorted(order) != sorted(ids):  # Сверяем наборы.
+        raise ValueError("Gemini returned an incomplete or repeated ranking.")  # Отклоняем неверную очередь.
+    return ranking  # Возвращаем проверенный порядок вместе с обоснованиями.
