@@ -55,6 +55,9 @@ def test_description_changes(app, monkeypatch):
         "explanation": "Login is blocked.",  # Добавляем пояснение.
         "possible_cause": "Unknown",  # Не предполагаем причину.
         "suggested_fix": "Check the logs.",  # Добавляем рекомендацию.
+        "steps": "Submit login form",  # Описываем действие.
+        "expected_result": "Dashboard",  # Задаём ожидаемый экран.
+        "actual_result": "Error",  # Задаём фактический результат.
         "source": "Gemini",  # Обозначаем имитируемый источник.
     }
     analyze = Mock(return_value=report)  # Считаем вызовы функции и возвращаем готовый ответ.
@@ -64,6 +67,8 @@ def test_description_changes(app, monkeypatch):
     analyze.assert_not_called()  # Пустое описание не должно уйти в Gemini.
     app.text_area[0].set_value("Login fails").run()  # Вводим описание.
     click(app, "Show Result")  # Запрашиваем тестовый отчёт.
+    assert app.subheader[0].value == "Generated Bug Report"  # Убеждаемся, что результат виден.
+    assert any("Submit login form" in field.value for field in app.text)  # Проверяем вывод шагов.
     click(app, "Save Bug Report")  # Сохраняем его в SQLite.
     analyze.assert_called_once()  # При сохранении повторного анализа нет.
     assert db.get_all_bugs()[0]["title"] == "Login error"  # Проверяем сохранённый заголовок.

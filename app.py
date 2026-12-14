@@ -122,17 +122,18 @@ def bug_analyzer():
     if "report" not in state:  # Проверяем, завершился ли анализ успешно.
         return  # Без результата ничего не показываем.
     report = state.report  # Берём анализ текущего описания.
+    st.subheader("Generated Bug Report")  # Собираем все поля отчёта в одном месте.
+    st.text(f"Title: {report['title']}")  # Показываем предложенный заголовок.
+    st.text(f"Description: {report['description']}")  # Сохраняем исходную формулировку.
     show_analysis(report)  # Показываем оценку, причину и возможное исправление.
+    st.text(f"Steps to reproduce: {report['steps']}")  # Показываем известные шаги.
+    st.text(f"Expected result: {report['expected_result']}")  # Указываем ожидаемое поведение.
+    st.text(f"Actual result: {report['actual_result']}")  # Показываем наблюдаемый результат.
     st.subheader("Similar Bugs")  # Отмечаем возможные дубликаты.
     if not report.get("similar"):  # Учитываем и пустой ответ, и отсутствие кандидатов.
         st.text("No potential duplicates identified.")  # Сообщаем об отсутствии совпадений.
     for item in report.get("similar", []):  # Перебираем подтверждённые форматом ссылки.
         st.text(f"#{item['id']}: {item['reason']}")  # Выводим номер и причину сходства.
-    st.subheader("Generated Bug Report")  # Показываем все поля в одном месте.
-    for field, value in report.items():  # Читаем поля сформированного отчёта.
-        if field not in ("similar", "source", "saved_id"):  # Пропускаем служебные данные и дубликаты.
-            label = field.replace("_", " ").capitalize()  # Делаем название поля читаемым.
-            st.text(f"{label}: {value}")  # Выводим значение без обработки разметки.
     save_button(report, "Save Bug Report", "save_report")  # Записываем отчёт по запросу.
 
 
@@ -194,7 +195,12 @@ def bug_reports():
     if not bugs:  # Сообщаем, почему таблицы пока нет.
         st.info("No saved bugs yet.")  # Подсказываем, что база пуста.
         return  # Завершаем вывод страницы.
+    show_report_table(bugs)  # Даём сначала выбрать и проверить нужные отчёты.
     show_priorities()  # Показываем общий порядок независимо от условий поиска.
+
+
+# Отбираем строки и показываем действия для выбранной записи.
+def show_report_table(bugs):
     query = st.text_input("Search descriptions")  # Получаем часть описания для поиска.
     levels = sorted({bug["severity"] for bug in bugs})  # Собираем уровни без повторов.
     categories = sorted({bug["category"] for bug in bugs})  # Находим все сохранённые категории.
@@ -206,11 +212,18 @@ def bug_reports():
     if not matches:  # Проверяем, есть ли подходящие записи.
         st.info("No matching reports.")  # Объясняем, почему таблица пустая.
         return  # Останавливаем вывод списка.
-    st.dataframe(matches, hide_index=True)  # Показываем только найденные отчёты.
+    # Ставим важные для сравнения поля в начало таблицы.
+    columns = ["id", "title", "status", "severity", "priority", "category", "description", "source", "created_at"]
+    st.dataframe(matches, column_order=columns, hide_index=True)  # Оставляем подробности под таблицей.
     reports = {bug["id"]: bug for bug in matches}  # Связываем номер с полным отчётом.
     bug_id = st.selectbox("Report ID", list(reports))  # Выбираем номер из видимых строк.
     report = reports[bug_id]  # Получаем запись по её номеру.
     st.text(report["title"])  # Показываем название для проверки выбора.
+    with st.expander("Report details"):  # Позволяем прочесть длинные поля без прокрутки таблицы.
+        for field, value in report.items():  # Берём каждое поле выбранного отчёта.
+            if value is not None and value != "":  # Пропускаем незаполненные поля.
+                label = field.replace("_", " ").capitalize()  # Делаем название поля читаемым.
+                st.text(f"{label}: {value}")  # Показываем текст отчёта без выполнения разметки.
     new_status = "Resolved" if report["status"] == "Open" else "Open"  # Определяем следующий статус.
     if st.button(f"Mark as {new_status}", key=f"status_{bug_id}"):  # Ждём нажатия кнопки.
         db.update_status(bug_id, new_status)  # Записываем новое состояние.
