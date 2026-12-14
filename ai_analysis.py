@@ -15,7 +15,7 @@ SEVERITIES = ["Critical", "High", "Medium", "Low"]  # Используем че�
 CATEGORIES = [  # Ограничиваем выбор понятными категориями для фильтра в таблице.
     "Logic", "Security", "Performance", "Database", "Authentication", "User Interface", "Other",
 ]
-TEXT = {"type": "string", "pattern": r"\S"}  # Требуем хотя бы один символ кроме пробелов.
+TEXT = {"type": "string"}  # Просим текст, а пустые строки проверяем локально.
 ANALYSIS_FIELDS = {  # Ожидаем одинаковые поля для описания бага и для анализа кода.
     "severity": {"type": "string", "enum": SEVERITIES},  # Оценка последствий.
     "category": {"type": "string", "enum": CATEGORIES},  # Один тип проблемы.
@@ -46,12 +46,12 @@ def get_settings():
 
 # Останавливаем отправку, если в исходном тексте или отчёте видны признаки секретов.
 def check_secrets(text):
-    patterns = [
+    patterns = [  # Список выражений для поиска паролей и токенов.
         r"(?i)(?:api[_ -]?key|password|passwd|secret|token|authorization|access[_ -]?key)['\"]?\s*[:=]\s*\S",  # Поля с секретами.
         r"(?i)\b(?:bearer|basic)\s+[\w./+=-]{8,}",  # Заголовки авторизации.
         r"-----BEGIN [\w ]*PRIVATE KEY-----",  # Закрытые ключи.
         r"(?:AIza|gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{12,}",  # Частые форматы ключей сервисов.
-        r"\w+://[^/\s:]+:[^/\s@]+@",  # Пароль внутри адреса подключения.
+        r"\b\w+://[^/\s:]+:[^/\s@]+@",  # Пароль внутри адреса подключения.
         r"\beyJ[\w-]+\.[\w-]+\.[\w-]+",  # Токены из трёх частей.
     ]
     for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):  # Отдельно проверяем локальные ключи.
@@ -73,6 +73,20 @@ def object_schema(fields):
     }
 
 
+# Проверяем значения, для которых в схеме Gemini нет подходящего ограничения.
+def validate_values(value):
+    if isinstance(value, dict):  # Проверяем каждое поле словаря.
+        for field in value.values():  # Берём значение очередного поля.
+            validate_values(field)  # Повторяем проверку и для вложенных объектов.
+    elif isinstance(value, list):  # Ответ может содержать несколько замечаний.
+        for item in value:  # Перебираем элементы списка.
+            validate_values(item)  # Проверяем один элемент.
+    elif isinstance(value, str) and not value.strip():  # Пустые объяснения не подходят.
+        raise ValueError("Gemini returned an empty field.")  # Просим получить заполненный ответ.
+    elif isinstance(value, float):  # Все числа в наших ответах — целые номера.
+        raise ValueError("Gemini returned a non-integer number.")  # Исключаем, например, 1.0 вместо ID.
+
+
 # Читаем ответ модели и возвращаем данные, только если они соответствуют заданной схеме.
 def parse_response(text, schema):
     if not isinstance(text, str) or not text.strip():  # Проверяем, есть ли текст ответа.
@@ -82,6 +96,7 @@ def parse_response(text, schema):
         jsonschema.validate(data, schema)  # Сравниваем с той же схемой, что отправили модели.
     except (json.JSONDecodeError, jsonschema.ValidationError):  # Ответ повреждён или имеет неверную форму.
         raise ValueError("Gemini returned an invalid result. Please retry.") from None  # Скрываем исходный текст.
+    validate_values(data)  # Проверяем текст и номера после проверки структуры.
     return data  # Возвращаем проверенный результат.
 
 
@@ -175,7 +190,7 @@ def analyze_bug(description, bugs=()):
     report = ask_gemini(task, data, object_schema(fields))  # Получаем отчёт и возможные дубликаты вместе.
     seen = set()  # Запоминаем уже проверенные номера.
     for item in report.get("similar", []):  # Без кандидатов сравнение не требуется.
-        if type(item["id"]) is not int or item["id"] in seen:  # Отсекаем повторы и дробные значения.
+        if item["id"] in seen:  # Отсекаем повторные ссылки.
             raise ValueError("Invalid duplicate report ID.")  # Не показываем ошибочные ссылки.
         seen.add(item["id"])  # Помечаем проверенный номер.
     report["description"] = description  # Оставляем собственные слова пользователя.
@@ -217,7 +232,7 @@ def analyze_code(code, file_name, issues):
     reviews = {}  # Храним оценки по номеру замечания Ruff.
     for review in result.get("reviews", []):  # Проверяем каждую оценку.
         number = review.pop("number")  # Отделяем номер от полей отчёта.
-        if type(number) is not int or number in reviews:  # Отклоняем неоднозначную связь с Ruff.
+        if number in reviews:  # Отклоняем неоднозначную связь с Ruff.
             raise ValueError("Invalid Ruff review number.")  # Нельзя приписывать ответ другой строке.
         reviews[number] = review  # Сохраняем проверенную оценку.
     if len(reviews) != len(diagnostics):  # Убеждаемся, что проверены все отправленные замечания.
@@ -257,6 +272,6 @@ def prioritize_bugs(bugs):
     schema = object_schema({"ranking": {"type": "array", "items": item}})  # Запрашиваем упорядоченный список.
     ranking = ask_gemini(task, {"reports": summaries}, schema)["ranking"]  # Получаем ответ одним запросом.
     order = [entry["id"] for entry in ranking]  # Собираем возвращённые номера.
-    if any(type(number) is not int for number in order) or sorted(order) != sorted(ids):  # Сверяем наборы.
+    if sorted(order) != sorted(ids):  # Сверяем наборы.
         raise ValueError("Gemini returned an incomplete or repeated ranking.")  # Отклоняем неверную очередь.
     return ranking  # Возвращаем проверенный порядок вместе с обоснованиями.
