@@ -53,6 +53,10 @@ def bug_reports():
     if st.button(f"Mark as {new_status}", key=f"status_{bug_id}"):  # Ждём нажатия кнопки.
         db.update_status(bug_id, new_status)  # Записываем новое состояние.
         st.rerun()  # Перерисовываем таблицу с актуальными данными.
+    confirm = st.checkbox(f"Confirm deletion of report #{bug_id}")  # Просим подтвердить конкретный номер.
+    if st.button("Delete report", disabled=not confirm) and confirm:  # Проверяем подтверждение ещё раз.
+        db.delete_bug(bug_id)  # Удаляем выбранный отчёт из базы.
+        st.rerun()  # Обновляем таблицу после удаления.
 
 
 pages = ["Code analysis", "Bug analyzer", "Bug reports"]  # Задаём пункты меню в нужном порядке.

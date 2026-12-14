@@ -117,3 +117,13 @@ def update_status(bug_id, status):
             clear_priorities(connection)  # Сбрасываем старые места.
         connection.commit()  # Записываем изменения в файл.
         return cursor.rowcount == 1  # Проверяем, сохранилась ли запись.
+
+
+# Удаляем один отчёт по его номеру и возвращаем результат операции.
+def delete_bug(bug_id):
+    with closing(connect_database()) as connection:  # Закрываем базу после операции.
+        cursor = connection.execute("DELETE FROM bugs WHERE id = ?", (bug_id,))  # Удаляем только выбранный ID.
+        if cursor.rowcount:  # Проверяем, была ли удалена строка.
+            clear_priorities(connection)  # Предыдущая нумерация может содержать пропуск.
+        connection.commit()  # Сохраняем изменения вместе.
+        return cursor.rowcount == 1  # Возвращаем признак успешного удаления.
