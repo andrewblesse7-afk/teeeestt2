@@ -104,3 +104,16 @@ def search_bugs(bugs, query, severity, category, status):
             continue  # Пропускаем другой статус.
         results.append(bug)  # Запоминаем запись, прошедшую все проверки.
     return results  # Возвращаем найденные отчёты.
+
+
+# Меняем статус выбранного отчёта и сообщаем, нашлась ли запись.
+def update_status(bug_id, status):
+    if status not in ("Open", "Resolved"):  # Разрешаем только два состояния.
+        raise ValueError("Invalid status.")  # Прерываем запись при неверном значении.
+    with closing(connect_database()) as connection:  # Закрываем базу после изменения.
+        # Меняем только строку с переданным номером.
+        cursor = connection.execute("UPDATE bugs SET status = ? WHERE id = ?", (status, bug_id))
+        if cursor.rowcount:  # Список задач мог измениться.
+            clear_priorities(connection)  # Сбрасываем старые места.
+        connection.commit()  # Записываем изменения в файл.
+        return cursor.rowcount == 1  # Проверяем, сохранилась ли запись.

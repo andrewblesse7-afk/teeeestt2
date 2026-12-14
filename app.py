@@ -45,6 +45,14 @@ def bug_reports():
         st.info("No matching reports.")  # Объясняем, почему таблица пустая.
         return  # Останавливаем вывод списка.
     st.dataframe(matches, hide_index=True)  # Показываем только найденные отчёты.
+    reports = {bug["id"]: bug for bug in matches}  # Связываем номер с полным отчётом.
+    bug_id = st.selectbox("Report ID", list(reports))  # Выбираем номер из видимых строк.
+    report = reports[bug_id]  # Получаем запись по её номеру.
+    st.text(report["title"])  # Показываем название для проверки выбора.
+    new_status = "Resolved" if report["status"] == "Open" else "Open"  # Определяем следующий статус.
+    if st.button(f"Mark as {new_status}", key=f"status_{bug_id}"):  # Ждём нажатия кнопки.
+        db.update_status(bug_id, new_status)  # Записываем новое состояние.
+        st.rerun()  # Перерисовываем таблицу с актуальными данными.
 
 
 pages = ["Code analysis", "Bug analyzer", "Bug reports"]  # Задаём пункты меню в нужном порядке.
