@@ -15,6 +15,7 @@ def code_analysis():
     st.write("Upload a Python file to check it for bugs.")  # Объясняем, какой файл нужен.
     upload = st.file_uploader("Python file", type=["py"])  # Принимаем один файл с расширением .py.
     if upload is None:  # Ждём, пока пользователь выберет файл.
+        st.session_state.pop("scan", None)  # При удалении файла забываем и результаты.
         return  # До загрузки анализировать нечего.
     try:  # Проверяем файл до показа кнопок анализа.
         code = bug_detector.read_python_file(upload.name, upload.getvalue())  # Получаем текст программы.
@@ -22,6 +23,25 @@ def code_analysis():
         st.error(str(error))  # Объясняем, что исправить.
         return  # Останавливаем проверку этого файла.
     st.caption(f"{len(code.splitlines())} lines · {upload.size} bytes")  # Показываем размер программы.
+    state = st.session_state  # Сохраняем результаты между нажатиями кнопок в этой вкладке.
+    current_file = (upload.name, code)  # Сравниваем и имя, и содержимое файла.
+    if state.get("scan", {}).get("file") != current_file:  # Проверяем, заменили ли файл.
+        state.pop("scan", None)  # Убираем результаты предыдущего сканирования.
+    if st.button("Scan Code"):  # Запускаем местную проверку только по кнопке.
+        state.pop("scan", None)  # Убираем старый ответ перед повторной попыткой.
+        try:  # Отдельно обрабатываем недоступность сканера.
+            messages = bug_detector.run_ruff(code)  # Анализируем текст без его выполнения.
+            issues = bug_detector.parse_ruff(messages, upload.name)  # Готовим данные таблицы.
+            state.scan = {"file": current_file, "ruff": issues}  # Запоминаем, что именно проверяли.
+        except RuntimeError as error:  # Получаем сообщение о сбое Ruff.
+            st.error(str(error))  # Сообщаем, почему проверка прервалась.
+    if "scan" not in state:  # Ждём успешного сканирования.
+        return  # Пока не показываем результаты.
+    st.subheader("Ruff findings")  # Отделяем локальную проверку от других результатов.
+    if state.scan["ruff"]:  # Проверяем, нашёл ли сканер проблемы.
+        st.dataframe(state.scan["ruff"], hide_index=True)  # Отображаем таблицу замечаний.
+    else:  # Сканер завершился без замечаний.
+        st.success("Ruff found no issues.")  # Сообщаем только о результате Ruff.
 
 
 # Показываем страницу для разбора ошибки по её описанию.
