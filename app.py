@@ -133,6 +133,36 @@ def bug_analyzer():
     save_button(report, "Save Bug Report", "save_report")  # Записываем отчёт по запросу.
 
 
+# Выбираем открытые задачи, запрашиваем порядок исправления и выводим сохранённую очередь.
+def show_priorities():
+    bugs = db.get_open_bugs()  # Получаем только открытые записи независимо от фильтров таблицы.
+    if not bugs:  # Закрытые отчёты не нужно ранжировать.
+        return  # Скрываем этот раздел, пока нет задач.
+    st.subheader("Fix priority")  # Отделяем срочность от серьёзности последствий.
+    ids = [bug["id"] for bug in bugs]  # Собираем доступные номера.
+    selected = st.multiselect(
+        "Open report IDs (up to 20)",  # Показываем ограничение на размер группы.
+        ids,  # Разрешаем выбрать только открытые отчёты.
+        default=ids[:20],  # Изначально выбираем первые двадцать.
+        max_selections=20,  # Ограничиваем количество выбранных записей.
+    )
+    # Объясняем, какие записи будут отправлены и как изменится сохранённая очередь.
+    st.warning("AI Prioritization sends selected report summaries to Google Gemini and replaces the previous ranking. Remove secrets first.")
+    if st.button("AI Prioritization", disabled=not selected):  # Ждём выбора и подтверждения отправки.
+        chosen = [bug for bug in bugs if bug["id"] in selected]  # Оставляем только выбранные отчёты.
+        try:  # Сохраняем предыдущий порядок, если ответ не получен или неполон.
+            ranking = ai.prioritize_bugs(chosen)  # Запрашиваем порядок и обоснования.
+            db.update_priorities(ranking, selected)  # Записываем проверенный ответ в SQLite.
+            st.rerun()  # Обновляем и таблицу, и очередь.
+        except ValueError as error:  # Отображаем сообщение о проблеме.
+            st.error(str(error))  # Объясняем, почему порядок не обновился.
+    ranked = [bug for bug in bugs if bug["priority"] is not None]  # Пропускаем задачи вне последней оценки.
+    ranked.sort(key=lambda bug: bug["priority"])  # Сортируем по сохранённому месту.
+    for bug in ranked:  # Выводим задачи от самой срочной к менее срочным.
+        st.text(f"{bug['priority']}. #{bug['id']} {bug['title']}")  # Показываем место, номер и заголовок.
+        st.text(bug["priority_reason"])  # Объясняем рекомендацию модели.
+
+
 # Показываем страницу для работы с сохранёнными ошибками.
 def bug_reports():
     st.header("Bug reports")  # Выводим название страницы.
@@ -140,6 +170,7 @@ def bug_reports():
     if not bugs:  # Сообщаем, почему таблицы пока нет.
         st.info("No saved bugs yet.")  # Подсказываем, что база пуста.
         return  # Завершаем вывод страницы.
+    show_priorities()  # Показываем общий порядок независимо от условий поиска.
     query = st.text_input("Search descriptions")  # Получаем часть описания для поиска.
     levels = sorted({bug["severity"] for bug in bugs})  # Собираем уровни без повторов.
     categories = sorted({bug["category"] for bug in bugs})  # Находим все сохранённые категории.
