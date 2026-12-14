@@ -11,6 +11,28 @@ from google import genai  # Используем официальный клие
 load_dotenv(Path(__file__).with_name(".env"), interpolate=False)  # Сохраняем приоритет переменных окружения.
 
 
+SEVERITIES = ["Critical", "High", "Medium", "Low"]  # Используем четыре уровня последствий.
+CATEGORIES = [  # Ограничиваем выбор понятными категориями для фильтра в таблице.
+    "Logic", "Security", "Performance", "Database", "Authentication", "User Interface", "Other",
+]
+TEXT = {"type": "string", "pattern": r"\S"}  # Требуем хотя бы один символ кроме пробелов.
+ANALYSIS_FIELDS = {  # Ожидаем одинаковые поля для описания бага и для анализа кода.
+    "severity": {"type": "string", "enum": SEVERITIES},  # Оценка последствий.
+    "category": {"type": "string", "enum": CATEGORIES},  # Один тип проблемы.
+    "explanation": TEXT,  # Что случилось и к чему это приводит.
+    "possible_cause": TEXT,  # Вероятная причина сбоя.
+    "suggested_fix": TEXT,  # Возможный способ исправления.
+}
+# Объясняем модели критерии последствий, смысл полей и необходимость сообщать о неопределённости.
+ANALYSIS_TASK = (
+    "Assess severity by impact, not urgency. Critical: widespread outage, data loss or severe exposure. "
+    "High: a core workflow is blocked without a workaround. Medium: limited disruption with a workaround. "
+    "Low: cosmetic or minor inconvenience. If unsure, give a provisional level and explain missing evidence. "
+    "Choose the best category. Explain the problem and consequences, a possible cause and a concrete fix. "
+    "If source is provided, include a short corrected snippet when useful. "
+)
+
+
 # Возвращаем ключ и выбранную модель Flash или объясняем, какая настройка нужна.
 def get_settings():
     key = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()  # Читаем ключ.
@@ -98,9 +120,11 @@ def ask_gemini(task, data, schema):
             )
     except genai.errors.APIError as error:  # Сервис вернул ошибку с кодом HTTP.
         if error.code == 429:  # Закончилась квота или запросы поступают слишком часто.
+            # Объясняем, когда имеет смысл повторить попытку.
             raise ValueError("Gemini quota exceeded. Retry later or check your quota.") from None
         raise ValueError("Gemini request failed. Check your API key, model and access.") from None  # Скрываем ключ.
     except (httpx.HTTPError, OSError, ValueError):  # Сеть недоступна или клиент не смог выполнить запрос.
+        # Не выводим технические данные соединения.
         raise ValueError("Could not reach Gemini. Check your connection and settings.") from None
     if not response.candidates or response.candidates[0].finish_reason != "STOP":  # Проверяем завершение ответа.
         raise ValueError("Gemini blocked or did not finish the response.")  # Не используем частичный результат.
