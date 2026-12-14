@@ -1,3 +1,4 @@
+import pandas as pd  # Считаем записи по уровням и датам для графиков.
 import streamlit as st  # Подключаем Streamlit для создания веб-интерфейса.
 
 import ai_analysis as ai  # Подключаем анализ данных через Gemini.
@@ -163,10 +164,31 @@ def show_priorities():
         st.text(bug["priority_reason"])  # Объясняем рекомендацию модели.
 
 
+# Выводим показатели по всем отчётам до применения фильтров таблицы.
+def show_statistics(bugs):
+    total = len(bugs)  # Считаем все сохранённые записи.
+    opened = sum(bug["status"] == "Open" for bug in bugs)  # Каждая открытая ошибка прибавляет единицу.
+    first, second, third = st.columns(3)  # Размещаем показатели на одной строке.
+    first.metric("Total bugs", total)  # Показываем общее число отчётов.
+    second.metric("Open", opened)  # Показываем число открытых ошибок.
+    third.metric("Resolved", total - opened)  # Оставшиеся ошибки уже исправлены.
+    if not bugs:  # Проверяем, есть ли данные для графиков.
+        return  # Оставляем только нулевые показатели.
+    with st.expander("Statistics"):  # Раскрываем графики по желанию пользователя.
+        data = pd.DataFrame(bugs)  # Собираем записи в таблицу pandas.
+        severity = data["severity"].value_counts()  # Считаем ошибки каждого уровня.
+        dates = data["created_at"].str[:10]  # Оставляем дату UTC без времени.
+        st.subheader("Bugs by Severity")  # Подписываем первый график.
+        st.bar_chart(severity)  # Показываем количество по уровням.
+        st.subheader("Bugs by Date")  # Подписываем второй график.
+        st.bar_chart(dates.value_counts().sort_index())  # Сортируем столбцы по датам.
+
+
 # Показываем страницу для работы с сохранёнными ошибками.
 def bug_reports():
     st.header("Bug reports")  # Выводим название страницы.
     bugs = db.get_all_bugs()  # Получаем сохранённые отчёты из SQLite.
+    show_statistics(bugs)  # Считаем показатели по всей базе.
     if not bugs:  # Сообщаем, почему таблицы пока нет.
         st.info("No saved bugs yet.")  # Подсказываем, что база пуста.
         return  # Завершаем вывод страницы.
